@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Replay the Transjakarta bus GPS CSV into a Kafka topic.
+"""
+Replay the bus GPS CSV into a Kafka topic.
 
-Steps: load CSV -> drop exact duplicates -> sort by gps_datetime ->
+Load CSV -> drop exact duplicates -> sort by gps_datetime ->
 send each row as a JSON message (key = bus_code), paced by --speedup.
-Everything important is logged to the console and to logs/producer.log.
 """
 import argparse
 import json
@@ -84,8 +84,8 @@ def main():
             linger_ms=20,
             retries=5,
         )
-    except Exception as exc:  # most likely: no broker reachable
-        log.error("Cannot create Kafka producer for %s (is the container running?): %s",
+    except Exception as exc:  # no broker reachable
+        log.error("Cannot create Kafka producer for %s. Is the container running?: %s",
                   args.bootstrap, exc)
         sys.exit(1)
     log.info("Connected to Kafka at %s, sending to topic '%s'", args.bootstrap, args.topic)

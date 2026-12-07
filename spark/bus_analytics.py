@@ -1,11 +1,13 @@
-    #!/usr/bin/env python3
-"""Step 3: clean the bus GPS stream and compute per-corridor statistics.
-
-Reads from Kafka, parses JSON, flags bad readings (outlier speed/coordinates),
-and aggregates per corridor in tumbling time windows (event time).
-Results are logged per batch and written to /opt/output/corridor_stats.csv
-(= ./output/corridor_stats.csv on the host). Run inside the spark container.
+#!/usr/bin/env python3
 """
+Clean the bus GPS stream and compute per-corridor statistics.
+
+Reads from Kafka, parses JSON, flags bad readings (stats such as speed, coordinates),
+and aggregates per corridor in tumbling time windows (event time).
+
+Results are logged per batch and written to /opt/output/corridor_stats.csv.
+"""
+
 import argparse
 import csv
 import logging
@@ -24,11 +26,11 @@ SCHEMA = (
     "speed DOUBLE, course LONG, color STRING"
 )
 
-# ---- Cleaning rules (adjust here). Speed unit is ASSUMED to be km/h. ----
-MAX_SPEED = 100.0              # readings above this are treated as GPS errors
+# Cleaning rules based on assumption
+MAX_SPEED = 100.0              # km/h, readings above this are assumed GPS errors
 LAT_RANGE = (-6.8, -5.9)       # rough bounding box around Jakarta
 LON_RANGE = (106.5, 107.2)
-SLOW_SPEED = 5.0               # "slow" = below this speed (same unit as speed)
+SLOW_SPEED = 5.0               # slow = below this speed 
 
 CSV_COLUMNS = ["window_start", "window_end", "corridor", "readings",
                "invalid_readings", "active_buses", "avg_speed", "slow_readings"]
@@ -59,7 +61,8 @@ def write_csv(stats, path):
 
 
 def invalid_reason(speed, lat, lon):
-    """Comma-separated reasons why a reading is invalid ('' when it is valid).
+    """
+    Comma-separated reasons why a reading is invalid ('' when it is valid).
 
     Mirrors the is_valid rule below, so a reading has a reason if and only if
     it is flagged invalid. Unparseable messages end up as 'missing_values'.
@@ -74,7 +77,9 @@ def invalid_reason(speed, lat, lon):
 
 
 def parse_duration(text):
-    """Turn '5 minutes' / '2 minutes' / '30 seconds' into a timedelta."""
+    """
+    Turn '5 minutes' / '2 minutes' / '30 seconds' into a timedelta.
+    """
     number, unit = text.split()
     number = float(number)
     unit = unit.lower().rstrip("s")
@@ -84,11 +89,13 @@ def parse_duration(text):
 
 
 def evaluate_quality(stats, window_len, watermark_len, n_base, threshold, all_closed=False):
-    """Compare each completed window's total readings with the recent median.
+    """
+    Compare each completed window total readings with the recent median.
 
     A window counts as completed once the stream has moved far enough past it
-    that Spark will no longer change it (window end + watermark). With
-    all_closed=True (stream fully consumed) every window is judged.
+    that Spark will no longer change it (window end + watermark). 
+
+    With all_closed=True (stream fully consumed) every window is judged.
     Windows with no rows at all count as 0 readings.
     """
     totals = defaultdict(int)
@@ -179,8 +186,10 @@ def main():
               .select("d.*")
               .withColumn("event_time", F.to_timestamp("gps_datetime", "yyyy-MM-dd HH:mm:ss")))
 
-    # A reading is valid if speed and position are inside the allowed ranges.
-    # Null values count as invalid.
+    """
+    A reading is valid if speed and position are inside the allowed ranges.
+    Null values count as invalid.
+    """
     is_valid = F.coalesce(
         F.col("speed").between(0, MAX_SPEED)
         & F.col("latitude").between(*LAT_RANGE)
@@ -200,7 +209,7 @@ def main():
                F.sum(F.when(F.col("is_valid") & (F.col("speed") < SLOW_SPEED), 1).otherwise(0)).alias("slow_readings"),
            ))
 
-    # Latest known values for every (window start, corridor); lives on the driver.
+    # Latest known values for every (window start, corridor).
     stats = {}
 
     window_len = parse_duration(args.window)
@@ -220,7 +229,7 @@ def main():
         write_quality_csv(rows, args.quality_csv)
 
     def process_batch(batch_df, batch_id):
-        rows = batch_df.collect()  # small: only the groups updated in this batch
+        rows = batch_df.collect()  # only the groups updated in this batch
         if not rows:
             log.info("Batch %d: no updated windows", batch_id)
             return
@@ -265,8 +274,10 @@ def main():
     log.info("Streaming query started (id=%s, mode=%s)", query.id,
              "once" if args.once else "continuous")
 
-    # Second query: invalid readings (and unparseable messages) go to a
-    # dead-letter topic as JSON {"reason": ..., "original": "<original message>"}.
+    """
+    Second query: invalid readings (and unparseable messages) go to a
+    dead-letter topic as JSON {"reason": ..., "original": "[original message]"}.
+    """
     dead_letter = (raw
                    .select(F.col("key").cast("string").alias("key"),
                            F.col("value").cast("string").alias("original"))
@@ -300,7 +311,7 @@ def main():
             if q.isActive:
                 q.stop()
         if completed and args.once:
-            # Topic fully consumed: the last windows are complete too, so judge them all.
+            # Topic fully consumed, the last windows are complete too, so check them all.
             check_quality(all_closed=True)
         total = sum(v["readings"] for v in stats.values())
         bad = sum(v["invalid_readings"] for v in stats.values())

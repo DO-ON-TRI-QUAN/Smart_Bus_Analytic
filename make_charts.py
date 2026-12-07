@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
-"""Turn output/corridor_stats.csv (written by bus_analytics.py) into PNG charts.
-
-Needs only pandas and matplotlib; no Spark or Kafka. Run it in the WSL2 venv:
-    python make_charts.py
-Charts are saved to output/charts/.
 """
+Turn output/corridor_stats.csv (written by bus_analytics.py) into PNG charts (saved to output/charts/).
+Needs pandas and matplotlib
+"""
+
 import argparse
 import os
 
 import matplotlib
 
-matplotlib.use("Agg")  # draw to files, no window needed
+matplotlib.use("Agg")  
 import matplotlib.pyplot as plt
 import pandas as pd
 
@@ -42,8 +41,8 @@ def main():
     print("Loaded %d rows, %d corridors, %s -> %s" % (
         len(df), df["corridor"].nunique(), df["window_start"].min(), df["window_end"].max()))
 
-    # Corridor "0" is probably idle/unassigned buses, so it is kept out of the
-    # per-corridor charts and shown separately where it matters.
+    # Corridor 0 is assumed to be idle/unassigned buses, so it is kept out of the
+    # per-corridor charts and shown separately.
     main_df = df[df["corridor"] != "0"]
     zero_df = df[df["corridor"] == "0"]
 
@@ -75,7 +74,7 @@ def main():
     ax.grid(alpha=0.3)
     save(fig, args.out, "2_slow_share_over_time.png")
 
-    # 3. Slowest corridors over the whole period (weighted by valid readings)
+    # 3. Slowest corridors over the whole period, weighted by valid readings
     g = main_df.groupby("corridor").agg(
         readings=("readings", "sum"), valid=("valid", "sum"), sv=("speed_x_valid", "sum"))
     g = g[g["readings"] >= args.min_readings]

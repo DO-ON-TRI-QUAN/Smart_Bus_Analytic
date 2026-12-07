@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Step 2: read bus GPS messages from Kafka with Spark Structured Streaming,
-parse the JSON, and log what was received. No analytics yet.
-
-Run inside the spark container with spark-submit (see the commands in the chat).
-Logs go to the console and to /opt/output/spark_job.log (= ./output/ on the host).
 """
+Read bus GPS messages from Kafka with Spark Structured Streaming,
+parse the JSON, and log what was received. No analytics in this part.
+
+Logs are printed on the console and also saved to /opt/output/spark_job.log.
+"""
+
 import argparse
 import logging
 import os
@@ -13,7 +14,7 @@ import sys
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 
-# Shape of the JSON messages sent by producer.py
+# Format of the JSON messages sent by producer.py
 SCHEMA = (
     "bus_code STRING, trip_id STRING, gps_datetime STRING, location STRING, "
     "dtd DOUBLE, corridor STRING, longitude DOUBLE, latitude DOUBLE, "
