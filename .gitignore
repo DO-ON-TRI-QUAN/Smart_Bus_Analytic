@@ -5,3 +5,5 @@ checkpoints/
 logs/
 __pycache__/
 *.tmp
+
+utils/
