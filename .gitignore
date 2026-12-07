@@ -1,9 +1,14 @@
 .venv/
-data/
-output/
-checkpoints/
-logs/
 __pycache__/
 *.tmp
 
-utils/
+data/*
+output/*
+checkpoints/*
+logs/*
+!data/.gitkeep
+!output/.gitkeep
+!checkpoints/.gitkeep
+!logs/.gitkeep
+
+/utils
