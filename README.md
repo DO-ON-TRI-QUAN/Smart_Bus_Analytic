@@ -2,9 +2,7 @@
 
 (Cloud Computing course assignment)
 
-This project replays real bus GPS data as a live stream. Apache Kafka collects the messages, and Apache Spark Structured Streaming cleans them and computes statistics per bus corridor in 5-minute windows. Everything runs locally with Docker Compose.
-
-Status: runs locally (Windows + WSL2). Cloud deployment is not part of this version.
+This project replays real bus GPS data as a live stream. Apache Kafka collects the messages, and Apache Spark Structured Streaming cleans them and computes statistics per bus corridor in 5-minute windows. A small web dashboard shows the results live. Everything runs locally with Docker Compose.
 
 ## Architecture
 
@@ -21,6 +19,10 @@ producer.py  ------------->  Kafka topic "bus-gps"
               v                     v                        v
    output/corridor_stats.csv   output/data_quality.csv   Kafka topic "bus-gps-invalid"
    (per corridor, 5-min windows)  (data-gap check)       (rejected readings + reason)
+              |                     |
+              +----------+----------+
+                         v
+              Streamlit dashboard (http://localhost:8501)
 ```
 
 What each part does:
@@ -31,12 +33,13 @@ What each part does:
 - **Data-quality check**: compares the total readings of each finished window with the median of the previous 6 windows, and logs a warning when a window is below 70% of it.
 - **Dead-letter topic** `bus-gps-invalid`: invalid readings (and messages that cannot be parsed) are sent here as JSON with a `reason`, so they can be inspected instead of silently dropped.
 - **make_charts.py**: draws charts from the results CSV.
+- **Dashboard** (`dashboard/`): a Streamlit web page in its own container. It reads `output/corridor_stats.csv` and `output/data_quality.csv` every few seconds and shows the results live. It does not talk to Kafka or Spark directly.
 
 ## Project structure
 
 ```
 smartbus/
-  docker-compose.yml        Kafka + Spark containers
+  docker-compose.yml         Kafka, Spark and dashboard containers
   producer.py               replays the CSV into Kafka
   reset_topic.sh            deletes and recreates the Kafka topics
   make_charts.py            creates charts from output/corridor_stats.csv
@@ -47,6 +50,10 @@ smartbus/
   output/                   results and Spark logs
   checkpoints/              Spark streaming checkpoints
   logs/                     producer log
+  dashboard/
+    app.py                  Streamlit dashboard
+    Dockerfile              builds the dashboard image
+    requirements.txt        Python packages for the dashboard
 ```
 
 Files written during a run:
@@ -99,7 +106,8 @@ Known problems and quirks:
 - Windows with WSL2 (Ubuntu). Developed and tested on a laptop with 8 GB RAM, with WSL2 limited to about 5 GB.
 - Docker Engine with the Compose plugin, installed inside WSL2 (see Docker's official install guide for Ubuntu).
 - Python 3 with `venv`.
-- Docker images used: `apache/kafka:3.9.0`, `apache/spark:4.1.1-python3`.
+- Docker images used: `apache/kafka:3.9.0`, `apache/spark:4.1.1-python3`. 
+- Dashboard image: built from `python:3.12-slim`, Streamlit and pandas are installed inside it (versions in `dashboard/requirements.txt`).
 - Python packages: `kafka-python` (3.0.13 was used), `pandas`, `matplotlib`.
 
 ## How to run
@@ -121,8 +129,12 @@ Download the dataset from the Kaggle link above and place the CSV in `data/` as 
 
 ```bash
 sudo service docker start      # only needed if Docker is not running yet
-docker compose up -d
+docker compose up -d --build dashboard
 ```
+
+The flag `--build dashboard` is only needed for the very first run. After that, just need to run `docker compose up -d`. If `app.py, requirements.txt or Dockerfile` is modified, run with the flag again.   
+
+This also starts the dashboard container. The first start builds its image, which takes a few minutes.
 
 ### 3. Reset the topics and checkpoints
 
@@ -196,7 +208,42 @@ The images are saved to `output/charts/`.
 docker compose stop
 ```
 
+This stops all three containers (Kafka, Spark and the dashboard).
+
 `docker compose down` also removes the containers, and with them the Kafka data.
+
+## Dashboard
+
+A Streamlit page that shows the pipeline results live. Open http://localhost:8501 after `docker compose up -d`. It reads the two CSV files that Spark writes into `output/`, so the Spark job needs no changes for it.
+
+What it shows:
+
+- Headline numbers: readings processed, invalid readings, corridors seen, newest window, data-gap windows
+- Average speed per corridor over time, and the 10 slowest corridors in the latest window
+- Share of slow readings over time (corridor "0" shown separately)
+- Readings per window, with data-gap windows marked in red, and a table of the gap windows
+- Sidebar settings: auto-refresh (default every 5 seconds), whether to include the newest window and corridor "0", how many corridors the speed chart shows, extra corridors by name
+
+The newest window is hidden by default because it is still filling up and would look like a sudden drop.
+
+Live demo:
+
+1. `docker compose up -d`
+2. Reset everything, including the old results:
+   ```bash
+   ./reset_topic.sh
+   rm -rf checkpoints/*
+   rm -f output/corridor_stats.csv output/data_quality.csv
+   ```
+3. Terminal 1: start the Spark job in live mode (the command from step 5 of "How to run", without `--once`).
+4. Terminal 2: `python producer.py --file data/bus_gps_dataset.csv --speedup 60`
+5. Watch http://localhost:8501. The whole replay takes about 4 minutes. The data gap around 15:15 shows up as red points on the readings chart.
+
+Notes:
+
+- After editing `dashboard/app.py`, rebuild with `docker compose up -d --build dashboard`. A plain restart keeps the old copy.
+- The dashboard container is limited to 512 MB. With Kafka, Spark and the dashboard running, an 8 GB laptop is close to its limit, so close other heavy applications first.
+- In live mode, the data-quality check judges a window about 10 minutes of data time after it ends, so gap warnings appear with a delay. The last windows are only judged in `--once` mode.
 
 ## Results (full dataset, one run)
 
@@ -221,3 +268,7 @@ docker compose stop
 - "Cannot connect to the Docker daemon": run `sudo service docker start`.
 - Counts in Kafka are higher than expected: old messages are still in the topic. Run `./reset_topic.sh`.
 - Spark behaves oddly after a topic reset: clear the old checkpoints with `rm -rf checkpoints/*`.
+- Dashboard says "Waiting for Spark results": the Spark job has not written `output/corridor_stats.csv` yet. Start the Spark job and the producer.
+- Dashboard shows numbers from an old run: delete `output/corridor_stats.csv` and `output/data_quality.csv` before a new run.
+- Edits to `dashboard/app.py` have no effect: rebuild with `docker compose up -d --build dashboard`.
+- The laptop freezes: close other applications, or stop the dashboard with `docker compose stop dashboard`.

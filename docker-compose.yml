@@ -33,3 +33,12 @@ services:
       - ./output:/opt/output
       - ./checkpoints:/opt/checkpoints
     mem_limit: 2g
+  
+  dashboard:
+    build: ./dashboard
+    container_name: dashboard
+    ports:
+      - "8501:8501"
+    volumes:
+      - ./output:/data:ro
+    mem_limit: 512m
